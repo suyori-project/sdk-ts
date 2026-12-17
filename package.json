@@ -1,0 +1,55 @@
+{
+  "name": "@suyori/sdk",
+  "version": "0.1.0",
+  "description": "Official TypeScript SDK for building Suyori clients and plugins.",
+  "license": "MIT OR Apache-2.0",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./contracts/v1": {
+      "types": "./dist/contracts/v1.d.ts",
+      "import": "./dist/contracts/v1.js"
+    }
+  },
+  "files": [
+    "dist",
+    "LICENSE-MIT",
+    "LICENSE-APACHE",
+    "NOTICE",
+    "THIRD_PARTY_NOTICES.md",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/suyori-project/sdk-ts.git"
+  },
+  "homepage": "https://github.com/suyori-project/sdk-ts#readme",
+  "bugs": {
+    "url": "https://github.com/suyori-project/sdk-ts/issues"
+  },
+  "keywords": [
+    "suyori",
+    "sdk",
+    "connectrpc",
+    "plugins",
+    "typescript"
+  ],
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "build": "tsc -p tsconfig.build.json"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.0",
+    "typescript": "^5.9.3",
+    "vitest": "^5.1.2"
+  }
+}
