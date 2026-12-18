@@ -1,5 +1,7 @@
 # Suyori TypeScript SDK (`@suyori/sdk`)
 
+> **Status:** Pre-alpha SDK (`0.x`, contracts unfrozen) — paused pending Milestone 1. Currently hand-written ConnectRPC JSON-only and **not yet wire-compatible** with `core`'s binary `application/proto` plugin calls (returns HTTP 415). Tracked for generated Protobuf/ConnectRPC support post-Milestone 1. See [issue #1](https://github.com/suyori-project/sdk-ts/issues/1) and the [Suyori Roadmap](https://github.com/orgs/suyori-project/projects/1).
+
 Official TypeScript SDK for building [Suyori](https://github.com/suyori-project) clients and plugins, dual-licensed under `MIT OR Apache-2.0`.
 
 - **Zero runtime dependencies** — Built purely on standard Fetch and Web Crypto APIs for browsers, Node 22+, Bun, and Deno.
