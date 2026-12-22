@@ -169,13 +169,13 @@ describe("createPluginFetchHandler and assertPluginConformance", () => {
         }),
         GetMediaMetadata: (req) => ({
           metadata: {
-            domain: req.externalId.domain ?? "MEDIA_DOMAIN_ANIME",
-            externalIds: [req.externalId],
-            titles: [{ language: "en", value: `Title ${req.externalId.value}` }],
+            domain: req.externalId?.domain ?? "MEDIA_DOMAIN_ANIME",
+            externalIds: req.externalId ? [req.externalId] : [],
+            titles: [{ language: "en", value: `Title ${req.externalId?.value ?? ""}` }],
           },
         }),
         BatchGetMediaMetadata: (req) => ({
-          items: req.externalIds.map((id) => ({
+          items: (req.externalIds ?? []).map((id) => ({
             domain: id.domain ?? "MEDIA_DOMAIN_ANIME",
             externalIds: [id],
           })),
