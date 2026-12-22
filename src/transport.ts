@@ -1,6 +1,9 @@
 /**
- * Lightweight ConnectRPC JSON unary transport built purely on standard Fetch.
+ * Lightweight ConnectRPC unary transport (ProtoJSON and binary Protobuf)
+ * built purely on standard Fetch.
  */
+
+import type { MessageCodec } from "./proto/wire.js";
 
 export const CONNECT_ERROR_CODES = [
   "canceled",
@@ -22,6 +25,7 @@ export const CONNECT_ERROR_CODES = [
 ] as const;
 
 export type ConnectErrorCode = (typeof CONNECT_ERROR_CODES)[number];
+export type ConnectWireFormat = "json" | "proto";
 
 const CONNECT_ERROR_CODE_SET: ReadonlySet<string> = new Set(CONNECT_ERROR_CODES);
 
@@ -29,70 +33,59 @@ export function isConnectErrorCode(value: unknown): value is ConnectErrorCode {
   return typeof value === "string" && CONNECT_ERROR_CODE_SET.has(value);
 }
 
+/** Extract the lowercased media type without parameters (e.g. `application/proto`). */
+export function parseMediaType(contentType: string | null): string {
+  if (!contentType) return "";
+  return contentType.split(";", 1)[0]!.trim().toLowerCase();
+}
+
+export function isJsonContentType(contentType: string | null): boolean {
+  const media = parseMediaType(contentType);
+  return media === "application/json" || media.endsWith("+json");
+}
+
+export function isProtoContentType(contentType: string | null): boolean {
+  return parseMediaType(contentType) === "application/proto";
+}
+
 /** Map a ConnectRPC error code to its canonical HTTP status code. */
 export function connectCodeToHttpStatus(code: ConnectErrorCode): number {
   switch (code) {
-    case "canceled":
-      return 499;
-    case "unknown":
-      return 500;
-    case "invalid_argument":
-      return 400;
-    case "deadline_exceeded":
-      return 408;
-    case "not_found":
-      return 404;
-    case "already_exists":
-      return 409;
-    case "permission_denied":
-      return 403;
-    case "resource_exhausted":
-      return 429;
-    case "failed_precondition":
-      return 412;
-    case "aborted":
-      return 409;
-    case "out_of_range":
-      return 400;
-    case "unimplemented":
-      return 404;
-    case "internal":
-      return 500;
-    case "unavailable":
-      return 503;
-    case "data_loss":
-      return 500;
-    case "unauthenticated":
-      return 401;
+    case "canceled": return 499;
+    case "unknown": return 500;
+    case "invalid_argument": return 400;
+    case "deadline_exceeded": return 408;
+    case "not_found": return 404;
+    case "already_exists": return 409;
+    case "permission_denied": return 403;
+    case "resource_exhausted": return 429;
+    case "failed_precondition": return 412;
+    case "aborted": return 409;
+    case "out_of_range": return 400;
+    case "unimplemented": return 404;
+    case "internal": return 500;
+    case "unavailable": return 503;
+    case "data_loss": return 500;
+    case "unauthenticated": return 401;
   }
 }
 
 /** Map an HTTP status code to its ConnectRPC error code fallback per the Connect protocol spec. */
 export function httpStatusToConnectCode(status: number): ConnectErrorCode {
   switch (status) {
-    case 400:
-      return "internal";
-    case 401:
-      return "unauthenticated";
-    case 403:
-      return "permission_denied";
-    case 404:
-      return "unimplemented";
-    case 408:
-      return "deadline_exceeded";
-    case 409:
-      return "aborted";
-    case 412:
-      return "failed_precondition";
+    case 400: return "internal";
+    case 401: return "unauthenticated";
+    case 403: return "permission_denied";
+    case 404: return "unimplemented";
+    case 408: return "deadline_exceeded";
+    case 409: return "aborted";
+    case 412: return "failed_precondition";
     case 429:
     case 502:
     case 503:
-    case 504:
-      return "unavailable";
-    case 499:
-      return "canceled";
-    default:
-      return "unknown";
+    case 504: return "unavailable";
+    case 499: return "canceled";
+    default: return "unknown";
   }
 }
 
@@ -129,15 +122,26 @@ export interface ConnectTransportOptions {
   headers?: Record<string, string>;
   /** Custom Fetch implementation (defaults to `globalThis.fetch`). */
   fetch?: typeof fetch;
+  /** Default wire format (`"json"` by default; `"proto"` when codecs are provided). */
+  format?: ConnectWireFormat;
 }
 
-export interface CallOptions {
+export interface UnaryCodecPair<TReq, TRes> {
+  input: MessageCodec<TReq>;
+  output: MessageCodec<TRes>;
+}
+
+export interface CallOptions<TReq = unknown, TRes = unknown> {
   /** Optional `AbortSignal` to cancel the request. */
   signal?: AbortSignal;
   /** Optional per-call headers merged over transport headers. */
   headers?: Record<string, string>;
   /** Optional per-call timeout in milliseconds (`Connect-Timeout-Ms`). */
   timeoutMs?: number;
+  /** Override wire format for this call (`"json"` or `"proto"`). */
+  format?: ConnectWireFormat;
+  /** Binary Protobuf codecs used when `format === "proto"`. */
+  codec?: UnaryCodecPair<TReq, TRes>;
 }
 
 interface ConnectErrorEnvelope {
@@ -157,13 +161,9 @@ function normalizeSegment(segment: string): string {
 async function resolveBearerToken(
   provider: BearerTokenProvider | undefined,
 ): Promise<string | undefined> {
-  if (provider === undefined) {
-    return undefined;
-  }
+  if (provider === undefined) return undefined;
   const token = typeof provider === "function" ? await provider() : provider;
-  if (typeof token !== "string" || token.trim().length === 0) {
-    return undefined;
-  }
+  if (typeof token !== "string" || token.trim().length === 0) return undefined;
   return token;
 }
 
@@ -184,17 +184,11 @@ function createAbortScope(
 
   const controller = new AbortController();
   let didTimeout = false;
-
-  const onCallerAbort = (): void => {
-    controller.abort(callerSignal?.reason);
-  };
+  const onCallerAbort = (): void => controller.abort(callerSignal?.reason);
 
   if (callerSignal) {
-    if (callerSignal.aborted) {
-      controller.abort(callerSignal.reason);
-    } else {
-      callerSignal.addEventListener("abort", onCallerAbort, { once: true });
-    }
+    if (callerSignal.aborted) controller.abort(callerSignal.reason);
+    else callerSignal.addEventListener("abort", onCallerAbort, { once: true });
   }
 
   const timer = setTimeout(() => {
@@ -207,22 +201,53 @@ function createAbortScope(
     timedOut: () => didTimeout,
     cleanup: () => {
       clearTimeout(timer);
-      if (callerSignal) {
-        callerSignal.removeEventListener("abort", onCallerAbort);
-      }
+      if (callerSignal) callerSignal.removeEventListener("abort", onCallerAbort);
     },
   };
 }
 
+function throwErrorFromResponse(
+  status: number,
+  rawText: string,
+  procedureLabel: string,
+): never {
+  let parsed: unknown = {};
+  if (rawText.trim().length > 0) {
+    try {
+      parsed = JSON.parse(rawText);
+    } catch {
+      throw new ConnectClientError(
+        httpStatusToConnectCode(status),
+        `HTTP ${status} from ${procedureLabel}`,
+        status,
+      );
+    }
+  }
+  const envelope =
+    parsed !== null && typeof parsed === "object"
+      ? (parsed as ConnectErrorEnvelope)
+      : {};
+  const code = isConnectErrorCode(envelope.code)
+    ? envelope.code
+    : httpStatusToConnectCode(status);
+  const message =
+    typeof envelope.message === "string" && envelope.message.length > 0
+      ? envelope.message
+      : `ConnectRPC ${procedureLabel} failed with HTTP ${status}`;
+  const details = Array.isArray(envelope.details) ? envelope.details : undefined;
+  throw new ConnectClientError(code, message, status, details);
+}
+
 /**
- * Invoke a unary ConnectRPC JSON procedure (`POST <baseUrl>/<service>/<method>`).
+ * Invoke a unary ConnectRPC procedure (`POST <baseUrl>/<service>/<method>`) using
+ * either ProtoJSON (`application/json`) or binary Protobuf (`application/proto`).
  */
 export async function callUnary<TReq extends object, TRes>(
   options: ConnectTransportOptions,
   service: string,
   method: string,
   request: TReq,
-  callOptions?: CallOptions,
+  callOptions?: CallOptions<TReq, TRes>,
 ): Promise<TRes> {
   const fetchImpl = options.fetch ?? globalThis.fetch;
   if (typeof fetchImpl !== "function") {
@@ -235,23 +260,30 @@ export async function callUnary<TReq extends object, TRes>(
 
   const normalizedService = normalizeSegment(service);
   const normalizedMethod = normalizeSegment(method);
-  const baseUrl = normalizeBaseUrl(options.baseUrl);
-  const url = `${baseUrl}/${normalizedService}/${normalizedMethod}`;
+  const procedureLabel = `${normalizedService}/${normalizedMethod}`;
+  const url = `${normalizeBaseUrl(options.baseUrl)}/${procedureLabel}`;
+
+  const format: ConnectWireFormat = callOptions?.format ?? options.format ?? "json";
+  const codec = callOptions?.codec;
+  if (format === "proto" && !codec) {
+    throw new ConnectClientError(
+      "invalid_argument",
+      `Binary application/proto call to ${procedureLabel} requires a MessageCodec pair`,
+      400,
+    );
+  }
 
   const headers = new Headers();
   if (options.headers) {
-    for (const [key, value] of Object.entries(options.headers)) {
-      headers.set(key, value);
-    }
+    for (const [key, value] of Object.entries(options.headers)) headers.set(key, value);
   }
   if (callOptions?.headers) {
-    for (const [key, value] of Object.entries(callOptions.headers)) {
-      headers.set(key, value);
-    }
+    for (const [key, value] of Object.entries(callOptions.headers)) headers.set(key, value);
   }
 
-  headers.set("Content-Type", "application/json");
-  headers.set("Accept", "application/json");
+  const contentType = format === "proto" ? "application/proto" : "application/json";
+  headers.set("Content-Type", contentType);
+  headers.set("Accept", contentType);
   headers.set("Connect-Protocol-Version", "1");
 
   if (callOptions?.timeoutMs !== undefined) {
@@ -259,9 +291,12 @@ export async function callUnary<TReq extends object, TRes>(
   }
 
   const token = await resolveBearerToken(options.bearerToken);
-  if (token !== undefined) {
-    headers.set("Authorization", `Bearer ${token}`);
-  }
+  if (token !== undefined) headers.set("Authorization", `Bearer ${token}`);
+
+  const body: BodyInit =
+    format === "proto"
+      ? (codec!.input.encode(request) as BodyInit)
+      : JSON.stringify(request ?? {});
 
   const abortScope = createAbortScope(callOptions?.signal, callOptions?.timeoutMs);
 
@@ -270,73 +305,76 @@ export async function callUnary<TReq extends object, TRes>(
     response = await fetchImpl(url, {
       method: "POST",
       headers,
-      body: JSON.stringify(request ?? {}),
+      body,
       signal: abortScope.signal,
     });
   } catch (err) {
     if (abortScope.timedOut()) {
       throw new ConnectClientError(
         "deadline_exceeded",
-        `ConnectRPC call ${normalizedService}/${normalizedMethod} exceeded timeout`,
+        `ConnectRPC call ${procedureLabel} exceeded timeout`,
         408,
       );
     }
     if (abortScope.signal?.aborted) {
       throw new ConnectClientError(
         "canceled",
-        `ConnectRPC call ${normalizedService}/${normalizedMethod} was canceled`,
+        `ConnectRPC call ${procedureLabel} was canceled`,
         499,
       );
     }
     const reason = err instanceof Error ? err.message : "network error";
     throw new ConnectClientError(
       "unavailable",
-      `ConnectRPC transport error for ${normalizedService}/${normalizedMethod}: ${reason}`,
+      `ConnectRPC transport error for ${procedureLabel}: ${reason}`,
       503,
     );
   } finally {
     abortScope.cleanup();
   }
 
-  const text = await response.text();
-  let parsed: unknown = {};
-  if (text.trim().length > 0) {
+  if (!response.ok) {
+    throwErrorFromResponse(response.status, await response.text(), procedureLabel);
+  }
+
+  if (format === "proto") {
+    const respBytes = new Uint8Array(await response.arrayBuffer());
     try {
-      parsed = JSON.parse(text);
-    } catch {
-      if (!response.ok) {
-        const fallbackCode = httpStatusToConnectCode(response.status);
-        throw new ConnectClientError(
-          fallbackCode,
-          `HTTP ${response.status} from ${normalizedService}/${normalizedMethod}`,
-          response.status,
-        );
-      }
+      return codec!.output.decode(respBytes);
+    } catch (err) {
       throw new ConnectClientError(
         "internal",
-        `Invalid JSON response from ${normalizedService}/${normalizedMethod}`,
+        `Invalid Protobuf response from ${procedureLabel}: ${err instanceof Error ? err.message : "decode error"}`,
         response.status,
       );
     }
   }
 
-  if (!response.ok) {
-    const envelope =
-      parsed !== null && typeof parsed === "object"
-        ? (parsed as ConnectErrorEnvelope)
-        : {};
-    const code = isConnectErrorCode(envelope.code)
-      ? envelope.code
-      : httpStatusToConnectCode(response.status);
-    const message =
-      typeof envelope.message === "string" && envelope.message.length > 0
-        ? envelope.message
-        : `ConnectRPC ${normalizedService}/${normalizedMethod} failed with HTTP ${response.status}`;
-    const details = Array.isArray(envelope.details)
-      ? envelope.details
-      : undefined;
-    throw new ConnectClientError(code, message, response.status, details);
+  const text = await response.text();
+  if (text.trim().length === 0) return {} as TRes;
+  try {
+    return JSON.parse(text) as TRes;
+  } catch {
+    throw new ConnectClientError(
+      "internal",
+      `Invalid JSON response from ${procedureLabel}`,
+      response.status,
+    );
   }
+}
 
-  return parsed as TRes;
+/** Convenience wrapper invoking a unary ConnectRPC call using binary `application/proto`. */
+export function callUnaryProto<TReq extends object, TRes>(
+  options: ConnectTransportOptions,
+  service: string,
+  method: string,
+  request: TReq,
+  codec: UnaryCodecPair<TReq, TRes>,
+  callOptions?: Omit<CallOptions<TReq, TRes>, "format" | "codec">,
+): Promise<TRes> {
+  return callUnary(options, service, method, request, {
+    ...callOptions,
+    format: "proto",
+    codec,
+  });
 }

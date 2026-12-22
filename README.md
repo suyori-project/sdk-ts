@@ -1,14 +1,15 @@
 # Suyori TypeScript SDK (`@suyori/sdk`)
 
-> **Status:** Pre-alpha SDK (`0.x`, contracts unfrozen) — paused pending Milestone 1. Currently hand-written ConnectRPC JSON-only and **not yet wire-compatible** with `core`'s binary `application/proto` plugin calls (returns HTTP 415). Tracked for generated Protobuf/ConnectRPC support post-Milestone 1. See [issue #1](https://github.com/suyori-project/sdk-ts/issues/1) and the [Suyori Roadmap](https://github.com/orgs/suyori-project/projects/1).
+> **Status:** Pre-alpha (`0.x`, contracts unfrozen). Supports generated v1 types and binary Protobuf (`application/proto`) plus ProtoJSON (`application/json`) ConnectRPC unary wire calls with zero runtime npm dependencies. Tracked in [issue #1](https://github.com/suyori-project/sdk-ts/issues/1) and the [Suyori Roadmap](https://github.com/orgs/suyori-project/projects/1). Streaming RPCs (`DataPortabilityService`) are typed in the generated contracts and not yet wrapped by `createSuyoriClient`.
 
 Official TypeScript SDK for building [Suyori](https://github.com/suyori-project) clients and plugins, dual-licensed under `MIT OR Apache-2.0`.
 
-- **Zero runtime dependencies** — Built purely on standard Fetch and Web Crypto APIs for browsers, Node 22+, Bun, and Deno.
-- **Complete v1 contracts** — Strongly typed ProtoJSON contracts for `suyori.common.v1`, `suyori.api.v1`, `suyori.ops.v1`, and `suyori.plugin.v1` (pinned in `contracts.lock`).
-- **Strictly separated clients** — `createSuyoriClient` covers all 7 Public API services; `createOpsClient` is isolated to the 7 read-only `OpsService` RPCs.
+- **Zero runtime dependencies** — Pure standard Fetch, Web Crypto, and generated Protobuf binary wire codecs for browsers, Node 22+, Bun, and Deno.
+- **Generated v1 contracts** — Types, binary Protobuf codecs, and ConnectRPC method descriptors generated deterministically from `suyori-project/contracts` (pinned in `contracts.lock`) via `scripts/generate.mjs`.
+- **Dual wire protocol** — Both plugin servers (`createPluginFetchHandler`, `toNodeHttpListener`) and clients (`callUnary`, `callUnaryProto`, `createSuyoriClient`, `createOpsClient`) support `Content-Type: application/proto` and `Content-Type: application/json`, with ConnectRPC JSON error envelopes.
+- **Strictly separated clients** — `createSuyoriClient` covers the unary Public API services; `createOpsClient` is isolated to the 7 read-only `OpsService` RPCs.
 - **Client utilities** — Portable RFC 7636 PKCE S256 (`generatePkcePair`), serializable coalescing `OfflineProgressQueue`, and `WatchTogetherClockSync`.
-- **Plugin authoring & conformance** — `ManifestBuilder`, redacted `SecretString`, Fetch/Node-compatible `createPluginFetchHandler`, and `assertPluginConformance`.
+- **Plugin runtime & conformance** — `ManifestBuilder`, redacted `SecretString` + bounded `readSecretFile`, bounded HTTP body limits (HTTP 413 `resource_exhausted` in both Fetch and Node adapters), and dual-protocol `assertPluginConformance` with declared category capability probes.
 
 ## Client Quickstart
 
@@ -18,6 +19,7 @@ import { createSuyoriClient, generatePkcePair } from "@suyori/sdk";
 const client = createSuyoriClient({
   baseUrl: "https://suyori.example.com",
   bearerToken: async () => currentAccessToken,
+  format: "proto", // or "json" (default)
 });
 
 const pkce = await generatePkcePair();
@@ -50,7 +52,11 @@ import {
   ManifestBuilder,
   assertPluginConformance,
   createPluginFetchHandler,
+  readSecretFile,
 } from "@suyori/sdk";
+
+const apiToken = await readSecretFile("file:///run/secrets/plugin_token");
+void apiToken; // redacted in toString(), JSON.stringify(), and util.inspect
 
 const manifest = new ManifestBuilder({
   id: "example-metadata",
@@ -68,16 +74,23 @@ const handler = createPluginFetchHandler({
   healthCheck: () => HealthReport.healthy("ok"),
 });
 
+// Verifies both application/proto and application/json + declared category probes
 await assertPluginConformance(handler);
 ```
 
-## Development & Validation
+## Code Generation & Validation
 
 ```bash
+# Regenerate contracts from a local suyori-project/contracts checkout
+npm run generate -- --contracts-dir ../contracts
+npm run generate:check -- --contracts-dir ../contracts
+
+# Validate SDK
 npm ci
 npm run typecheck
 npm test
 npm run build
+npm audit --audit-level=moderate
 ```
 
 ## Documentation & Contributing

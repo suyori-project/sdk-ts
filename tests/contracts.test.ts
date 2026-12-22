@@ -26,7 +26,7 @@ describe("v1 contracts", () => {
     expect(HDR_PROFILES).toHaveLength(5);
     expect(HARDWARE_ACCEL_KINDS).toHaveLength(4);
     expect(PLUGIN_CATEGORIES).toHaveLength(16);
-    expect(PUBLIC_API_SERVICES).toHaveLength(7);
+    expect(PUBLIC_API_SERVICES).toHaveLength(8);
     expect(READ_ONLY_OPS_METHODS).toHaveLength(7);
     expect(OPS_SERVICE_NAME).toBe("suyori.ops.v1.OpsService");
     expect(Object.keys(PLUGIN_SERVICE_NAMES)).toHaveLength(17);

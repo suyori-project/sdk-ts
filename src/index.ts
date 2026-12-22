@@ -1,4 +1,6 @@
 export * from "./contracts/v1.js";
+export * from "./proto/wire.js";
+export * from "./secret.js";
 export * from "./transport.js";
 export * from "./client.js";
 export * from "./pkce.js";
