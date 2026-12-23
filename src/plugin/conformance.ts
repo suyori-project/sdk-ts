@@ -51,8 +51,9 @@ export interface ConformanceOptions {
   checkCategories?: boolean;
 }
 
-const CATEGORY_PROBES: Partial<
-  Record<ConcretePluginCategory, { service: string; method: string }>
+const CATEGORY_PROBES: Record<
+  ConcretePluginCategory,
+  { service: string; method: string }
 > = {
   PLUGIN_CATEGORY_IDENTITY: { service: PLUGIN_SERVICE_NAMES.identity, method: "GetIdentityCapabilities" },
   PLUGIN_CATEGORY_LIBRARY: { service: PLUGIN_SERVICE_NAMES.library, method: "GetLibraryCapabilities" },

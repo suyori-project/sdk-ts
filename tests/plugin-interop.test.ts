@@ -5,6 +5,8 @@ import path from "node:path";
 import util from "node:util";
 import { describe, expect, it } from "vitest";
 import {
+  ApiFetchSubtitleRequestCodec,
+  ApiFetchSubtitleResponseCodec,
   ConfigValidation,
   GetManifestResponseCodec,
   GetMediaRequestCodec,
@@ -15,8 +17,12 @@ import {
   ManifestBuilder,
   type MetadataPluginServiceContract,
   PLUGIN_SERVICE_NAMES,
+  type PlaybackEnrichmentPluginServiceContract,
   PluginConformanceError,
   SecretString,
+  type SubtitlesPluginServiceContract,
+  UpdateLibraryEntryRequestCodec,
+  UpdateLibraryEntryResponseCodec,
   ValidateConfigRequestCodec,
   ValidateConfigResponseCodec,
   assertPluginConformance,
@@ -197,6 +203,99 @@ describe("application/proto wire interop with suyori-core style requests", () =>
     );
   });
 
+  it("verifies Subtitles and PlaybackEnrichment capability probes over both proto and json", async () => {
+    const manifest = new ManifestBuilder({
+      id: "sub-and-enrich",
+      name: "Subtitles and Enrichment Plugin",
+      version: "1.0.0",
+      licenseSpdx: "MIT OR Apache-2.0",
+    })
+      .category("PLUGIN_CATEGORY_SUBTITLES")
+      .category("PLUGIN_CATEGORY_PLAYBACK_ENRICHMENT")
+      .domain("MEDIA_DOMAIN_ANIME")
+      .domain("MEDIA_DOMAIN_SHOW")
+      .build();
+
+    const subtitleRoutes = definePluginServiceRoutes<SubtitlesPluginServiceContract>(
+      PLUGIN_SERVICE_NAMES.subtitles,
+      {
+        GetSubtitleCapabilities: () => ({
+          capabilities: {
+            supportedDomains: ["MEDIA_DOMAIN_ANIME", "MEDIA_DOMAIN_SHOW"],
+            supportedFormats: ["ass", "srt", "vtt"],
+            supportsFileHashSearch: true,
+            supportsReleaseTitleSearch: true,
+            supportsHearingImpairedFilter: true,
+            supportsForcedFilter: true,
+          },
+        }),
+        SearchSubtitles: () => ({ tracks: [] }),
+        FetchSubtitle: () => ({ format: "ass", contentType: "text/x-ssa", payload: new Uint8Array() }),
+      },
+    );
+
+    const enrichmentRoutes = definePluginServiceRoutes<PlaybackEnrichmentPluginServiceContract>(
+      PLUGIN_SERVICE_NAMES.playbackEnrichment,
+      {
+        GetEnrichmentCapabilities: () => ({
+          capabilities: {
+            supportedDomains: ["MEDIA_DOMAIN_ANIME", "MEDIA_DOMAIN_SHOW"],
+            supportedSegmentKinds: ["MEDIA_SEGMENT_KIND_INTRO", "MEDIA_SEGMENT_KIND_OUTRO"],
+            supportsSegments: true,
+            supportsChapters: true,
+            supportsTrickplay: false,
+          },
+        }),
+        GetPlaybackSegments: () => ({ segments: [] }),
+        GetChapters: () => ({ chapters: [] }),
+        GetTrickplay: () => ({}),
+      },
+    );
+
+    const handler = createPluginFetchHandler(
+      {
+        manifest: () => manifest,
+        healthCheck: () => HealthReport.healthy("ready"),
+      },
+      { ...subtitleRoutes, ...enrichmentRoutes },
+    );
+
+    const report = await assertPluginConformance(handler, {
+      protocols: ["proto", "json"],
+    });
+    expect(report.protocols).toEqual(["proto", "json"]);
+    expect(report.probedCategories).toEqual([
+      `${PLUGIN_SERVICE_NAMES.subtitles}/GetSubtitleCapabilities`,
+      `${PLUGIN_SERVICE_NAMES.playbackEnrichment}/GetEnrichmentCapabilities`,
+    ]);
+
+    // Omitting GetSubtitleCapabilities fails conformance for PLUGIN_CATEGORY_SUBTITLES.
+    const missingSubCaps = createPluginFetchHandler(
+      {
+        manifest: () =>
+          new ManifestBuilder("missing-sub-caps", "Missing Sub Caps", "1.0.0", "MIT")
+            .category("PLUGIN_CATEGORY_SUBTITLES")
+            .build(),
+        healthCheck: () => HealthReport.healthy(),
+      },
+      { ...enrichmentRoutes },
+    );
+    await expect(assertPluginConformance(missingSubCaps)).rejects.toThrow(PluginConformanceError);
+
+    // Omitting GetEnrichmentCapabilities fails conformance for PLUGIN_CATEGORY_PLAYBACK_ENRICHMENT.
+    const missingEnrichCaps = createPluginFetchHandler(
+      {
+        manifest: () =>
+          new ManifestBuilder("missing-enrich-caps", "Missing Enrich Caps", "1.0.0", "MIT")
+            .category("PLUGIN_CATEGORY_PLAYBACK_ENRICHMENT")
+            .build(),
+        healthCheck: () => HealthReport.healthy(),
+      },
+      { ...subtitleRoutes },
+    );
+    await expect(assertPluginConformance(missingEnrichCaps)).rejects.toThrow(PluginConformanceError);
+  });
+
   it("supports streaming chunked HTTP 413 without Content-Length in toNodeHttpListener", async () => {
     const handler = createTestPlugin();
     const listener = toNodeHttpListener(handler, { maxBodyBytes: 16 });
@@ -238,6 +337,35 @@ describe("application/proto wire interop with suyori-core style requests", () =>
           { status: 200, headers: { "Content-Type": "application/proto" } },
         );
       }
+      if (url === "/suyori.api.v1.LibraryService/UpdateLibraryEntry") {
+        const rawBytes = new Uint8Array(await req.arrayBuffer());
+        // Verify raw wire payload encodes FieldMask paths in snake_case.
+        const ascii = new TextDecoder("latin1").decode(rawBytes);
+        expect(ascii).toContain("score_normalized");
+        expect(ascii).toContain("started_at");
+        const decoded = UpdateLibraryEntryRequestCodec.decode(rawBytes);
+        expect(decoded.updateMask).toBe("scoreNormalized,startedAt");
+        return new Response(
+          UpdateLibraryEntryResponseCodec.encode({
+            entry: {
+              profileId: decoded.profileId,
+              scoreNormalized: decoded.scoreNormalized,
+            },
+          }) as BodyInit,
+          { status: 200, headers: { "Content-Type": "application/proto" } },
+        );
+      }
+      if (url === "/suyori.api.v1.PlaybackService/FetchSubtitle") {
+        const decoded = ApiFetchSubtitleRequestCodec.decode(new Uint8Array(await req.arrayBuffer()));
+        return new Response(
+          ApiFetchSubtitleResponseCodec.encode({
+            format: "ass",
+            contentType: "text/x-ssa",
+            payload: new TextEncoder().encode(decoded.trackId ?? ""),
+          }) as BodyInit,
+          { status: 200, headers: { "Content-Type": "application/proto" } },
+        );
+      }
       return new Response(
         GetSystemOverviewResponseCodec.encode({
           serverVersion: "0.2.0",
@@ -251,6 +379,21 @@ describe("application/proto wire interop with suyori-core style requests", () =>
     const client = createSuyoriClient({ baseUrl: "https://api.example", fetch: protoFetch, format: "proto" });
     const media = await client.media.getMedia({ profileId: "p-1", canonicalMediaId: "m-42" });
     expect(media.media?.ref?.canonicalId).toBe("m-42");
+
+    const updated = await client.library.updateLibraryEntry({
+      profileId: "p-1",
+      canonicalMediaId: "m-42",
+      scoreNormalized: 85,
+      updateMask: "scoreNormalized,startedAt",
+    });
+    expect(updated.entry?.scoreNormalized).toBe(85);
+
+    const sub = await client.playback.fetchSubtitle({
+      profileId: "p-1",
+      sourcePluginId: "sub-1",
+      trackId: "track-99",
+    });
+    expect(sub.format).toBe("ass");
 
     const ops = createOpsClient({ baseUrl: "https://ops.example", fetch: protoFetch, format: "proto" });
     const overview = await ops.getSystemOverview();
