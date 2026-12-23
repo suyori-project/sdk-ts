@@ -60,15 +60,30 @@ export function decodeTimestamp(bytes: Uint8Array): TimestampString {
   return `${d.toISOString().slice(0, 19)}.${frac}Z`;
 }
 
+function camelSegmentToSnake(segment: string): string {
+  return segment.replace(/[A-Z]/g, (ch) => `_${ch.toLowerCase()}`);
+}
+
+function snakeSegmentToCamel(segment: string): string {
+  return segment.replace(/_([a-z])/g, (_, ch: string) => ch.toUpperCase());
+}
+
+function fieldMaskPathToProto(path: string): string {
+  return path.split(".").map(camelSegmentToSnake).join(".");
+}
+
+function fieldMaskPathToJson(path: string): string {
+  return path.split(".").map(snakeSegmentToCamel).join(".");
+}
+
 export function encodeFieldMask(mask: ProtoFieldMask): Uint8Array {
-  const paths = Array.isArray(mask)
-    ? mask
-    : mask
-        .split(",")
-        .map((p) => p.trim())
-        .filter(Boolean);
+  const paths = (Array.isArray(mask) ? mask : mask.split(","))
+    .map((p) => p.trim())
+    .filter(Boolean);
   const w = new ProtoWriter();
-  for (const p of paths) w.tag(1, WIRE_BYTES).string(p);
+  for (const p of paths) {
+    w.tag(1, WIRE_BYTES).string(fieldMaskPathToProto(p));
+  }
   return w.finish();
 }
 
@@ -77,8 +92,11 @@ export function decodeFieldMask(bytes: Uint8Array): string {
   const paths: string[] = [];
   while (r.pos < r.length) {
     const { fieldNumber, wireType } = r.tag();
-    if (fieldNumber === 1 && wireType === WIRE_BYTES) paths.push(r.string());
-    else r.skip(wireType);
+    if (fieldNumber === 1 && wireType === WIRE_BYTES) {
+      paths.push(fieldMaskPathToJson(r.string()));
+    } else {
+      r.skip(wireType);
+    }
   }
   return paths.join(",");
 }

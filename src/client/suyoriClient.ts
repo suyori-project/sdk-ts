@@ -3,60 +3,6 @@
  * Strictly isolated from `OpsClient` (`suyori.ops.v1.OpsService`).
  */
 
-import type {
-  BeginDeviceLoginRequest,
-  BeginDeviceLoginResponse,
-  BeginLoginRequest,
-  BeginLoginResponse,
-  CompleteProfileTrackerOAuthRequest,
-  CompleteProfileTrackerOAuthResponse,
-  CreateProfileRequest,
-  CreateProfileResponse,
-  CreateWatchTogetherRoomRequest,
-  CreateWatchTogetherRoomResponse,
-  EvaluateSmartViewRequest,
-  EvaluateSmartViewResponse,
-  FinishLoginRequest,
-  FinishLoginResponse,
-  GetLayoutRequest,
-  GetLayoutResponse,
-  GetLibraryEntryRequest,
-  GetLibraryEntryResponse,
-  GetMediaRequest,
-  GetMediaResponse,
-  JoinWatchTogetherRoomRequest,
-  JoinWatchTogetherRoomResponse,
-  LeaveWatchTogetherRoomRequest,
-  LeaveWatchTogetherRoomResponse,
-  ListAuthProvidersRequest,
-  ListAuthProvidersResponse,
-  ListLibraryEntriesRequest,
-  ListLibraryEntriesResponse,
-  ListProfilesRequest,
-  ListProfilesResponse,
-  MarkEpisodeWatchedRequest,
-  MarkEpisodeWatchedResponse,
-  PollDeviceLoginRequest,
-  PollDeviceLoginResponse,
-  ReportPlaybackProgressRequest,
-  ReportPlaybackProgressResponse,
-  ResolvePlaybackRequest,
-  ResolvePlaybackResponse,
-  ResolveSyncConflictRequest,
-  ResolveSyncConflictResponse,
-  SearchMediaRequest,
-  SearchMediaResponse,
-  StartProfileTrackerOAuthRequest,
-  StartProfileTrackerOAuthResponse,
-  SyncWatchTogetherStateRequest,
-  SyncWatchTogetherStateResponse,
-  UnlinkProfileTrackerRequest,
-  UnlinkProfileTrackerResponse,
-  UpdateLibraryEntryRequest,
-  UpdateLibraryEntryResponse,
-  UpdatePlaybackPreferencesRequest,
-  UpdatePlaybackPreferencesResponse,
-} from "../contracts/v1.js";
 import { METHOD_DESCRIPTORS } from "../contracts/v1.js";
 import {
   type BearerTokenProvider,
@@ -64,67 +10,9 @@ import {
   type ConnectTransportOptions,
   callUnary,
 } from "../transport.js";
+import type { SuyoriClient, SuyoriClientOptions } from "./suyoriClient.types.js";
 
-export type SuyoriClientOptions = ConnectTransportOptions;
-
-export interface SuyoriClient {
-  /** Update or clear the bearer token (or dynamic token provider) used on subsequent calls. */
-  setBearerToken(token: BearerTokenProvider | undefined): void;
-
-  /** `suyori.api.v1.AuthService` */
-  readonly auth: {
-    listAuthProviders(request?: ListAuthProvidersRequest, options?: CallOptions): Promise<ListAuthProvidersResponse>;
-    beginLogin(request: BeginLoginRequest, options?: CallOptions): Promise<BeginLoginResponse>;
-    finishLogin(request: FinishLoginRequest, options?: CallOptions): Promise<FinishLoginResponse>;
-    beginDeviceLogin(request: BeginDeviceLoginRequest, options?: CallOptions): Promise<BeginDeviceLoginResponse>;
-    pollDeviceLogin(request: PollDeviceLoginRequest, options?: CallOptions): Promise<PollDeviceLoginResponse>;
-  };
-
-  /** `suyori.api.v1.ProfileService` */
-  readonly profile: {
-    listProfiles(request?: ListProfilesRequest, options?: CallOptions): Promise<ListProfilesResponse>;
-    createProfile(request: CreateProfileRequest, options?: CallOptions): Promise<CreateProfileResponse>;
-    updatePlaybackPreferences(request: UpdatePlaybackPreferencesRequest, options?: CallOptions): Promise<UpdatePlaybackPreferencesResponse>;
-    startProfileTrackerOAuth(request: StartProfileTrackerOAuthRequest, options?: CallOptions): Promise<StartProfileTrackerOAuthResponse>;
-    completeProfileTrackerOAuth(request: CompleteProfileTrackerOAuthRequest, options?: CallOptions): Promise<CompleteProfileTrackerOAuthResponse>;
-    unlinkProfileTracker(request: UnlinkProfileTrackerRequest, options?: CallOptions): Promise<UnlinkProfileTrackerResponse>;
-  };
-
-  /** `suyori.api.v1.LibraryService` */
-  readonly library: {
-    getLibraryEntry(request: GetLibraryEntryRequest, options?: CallOptions): Promise<GetLibraryEntryResponse>;
-    listLibraryEntries(request: ListLibraryEntriesRequest, options?: CallOptions): Promise<ListLibraryEntriesResponse>;
-    updateLibraryEntry(request: UpdateLibraryEntryRequest, options?: CallOptions): Promise<UpdateLibraryEntryResponse>;
-    markEpisodeWatched(request: MarkEpisodeWatchedRequest, options?: CallOptions): Promise<MarkEpisodeWatchedResponse>;
-    resolveSyncConflict(request: ResolveSyncConflictRequest, options?: CallOptions): Promise<ResolveSyncConflictResponse>;
-  };
-
-  /** `suyori.api.v1.MediaService` */
-  readonly media: {
-    getMedia(request: GetMediaRequest, options?: CallOptions): Promise<GetMediaResponse>;
-    searchMedia(request: SearchMediaRequest, options?: CallOptions): Promise<SearchMediaResponse>;
-  };
-
-  /** `suyori.api.v1.ViewService` */
-  readonly view: {
-    getLayout(request: GetLayoutRequest, options?: CallOptions): Promise<GetLayoutResponse>;
-    evaluateSmartView(request: EvaluateSmartViewRequest, options?: CallOptions): Promise<EvaluateSmartViewResponse>;
-  };
-
-  /** `suyori.api.v1.PlaybackService` */
-  readonly playback: {
-    resolvePlayback(request: ResolvePlaybackRequest, options?: CallOptions): Promise<ResolvePlaybackResponse>;
-    reportPlaybackProgress(request: ReportPlaybackProgressRequest, options?: CallOptions): Promise<ReportPlaybackProgressResponse>;
-  };
-
-  /** `suyori.api.v1.WatchTogetherService` */
-  readonly watchTogether: {
-    createWatchTogetherRoom(request: CreateWatchTogetherRoomRequest, options?: CallOptions): Promise<CreateWatchTogetherRoomResponse>;
-    joinWatchTogetherRoom(request: JoinWatchTogetherRoomRequest, options?: CallOptions): Promise<JoinWatchTogetherRoomResponse>;
-    syncWatchTogetherState(request: SyncWatchTogetherStateRequest, options?: CallOptions): Promise<SyncWatchTogetherStateResponse>;
-    leaveWatchTogetherRoom(request: LeaveWatchTogetherRoomRequest, options?: CallOptions): Promise<LeaveWatchTogetherRoomResponse>;
-  };
-}
+export type { SuyoriClient, SuyoriClientOptions } from "./suyoriClient.types.js";
 
 /**
  * Create a typed Suyori Public API client scoped strictly to `suyori.api.v1.*` services.
@@ -168,6 +56,12 @@ export function createSuyoriClient(options: SuyoriClientOptions): SuyoriClient {
         invoke("suyori.api.v1.AuthService", "BeginDeviceLogin", request, callOptions),
       pollDeviceLogin: (request, callOptions) =>
         invoke("suyori.api.v1.AuthService", "PollDeviceLogin", request, callOptions),
+      refreshSession: (request, callOptions) =>
+        invoke("suyori.api.v1.AuthService", "RefreshSession", request, callOptions),
+      logout: (request = {}, callOptions) =>
+        invoke("suyori.api.v1.AuthService", "Logout", request, callOptions),
+      getCurrentUser: (request = {}, callOptions) =>
+        invoke("suyori.api.v1.AuthService", "GetCurrentUser", request, callOptions),
     },
 
     profile: {
@@ -175,6 +69,10 @@ export function createSuyoriClient(options: SuyoriClientOptions): SuyoriClient {
         invoke("suyori.api.v1.ProfileService", "ListProfiles", request, callOptions),
       createProfile: (request, callOptions) =>
         invoke("suyori.api.v1.ProfileService", "CreateProfile", request, callOptions),
+      updateProfile: (request, callOptions) =>
+        invoke("suyori.api.v1.ProfileService", "UpdateProfile", request, callOptions),
+      deleteProfile: (request, callOptions) =>
+        invoke("suyori.api.v1.ProfileService", "DeleteProfile", request, callOptions),
       updatePlaybackPreferences: (request, callOptions) =>
         invoke("suyori.api.v1.ProfileService", "UpdatePlaybackPreferences", request, callOptions),
       startProfileTrackerOAuth: (request, callOptions) =>
@@ -192,13 +90,21 @@ export function createSuyoriClient(options: SuyoriClientOptions): SuyoriClient {
         invoke("suyori.api.v1.LibraryService", "ListLibraryEntries", request, callOptions),
       updateLibraryEntry: (request, callOptions) =>
         invoke("suyori.api.v1.LibraryService", "UpdateLibraryEntry", request, callOptions),
+      deleteLibraryEntry: (request, callOptions) =>
+        invoke("suyori.api.v1.LibraryService", "DeleteLibraryEntry", request, callOptions),
       markEpisodeWatched: (request, callOptions) =>
         invoke("suyori.api.v1.LibraryService", "MarkEpisodeWatched", request, callOptions),
+      listSyncConflicts: (request, callOptions) =>
+        invoke("suyori.api.v1.LibraryService", "ListSyncConflicts", request, callOptions),
       resolveSyncConflict: (request, callOptions) =>
         invoke("suyori.api.v1.LibraryService", "ResolveSyncConflict", request, callOptions),
+      triggerLibrarySync: (request, callOptions) =>
+        invoke("suyori.api.v1.LibraryService", "TriggerLibrarySync", request, callOptions),
     },
 
     media: {
+      getAiringSchedule: (request, callOptions) =>
+        invoke("suyori.api.v1.MediaService", "GetAiringSchedule", request, callOptions),
       getMedia: (request, callOptions) =>
         invoke("suyori.api.v1.MediaService", "GetMedia", request, callOptions),
       searchMedia: (request, callOptions) =>
@@ -213,13 +119,23 @@ export function createSuyoriClient(options: SuyoriClientOptions): SuyoriClient {
     },
 
     playback: {
+      listPlaybackOptions: (request, callOptions) =>
+        invoke("suyori.api.v1.PlaybackService", "ListPlaybackOptions", request, callOptions),
+      reportPlaybackFailure: (request, callOptions) =>
+        invoke("suyori.api.v1.PlaybackService", "ReportPlaybackFailure", request, callOptions),
       resolvePlayback: (request, callOptions) =>
         invoke("suyori.api.v1.PlaybackService", "ResolvePlayback", request, callOptions),
       reportPlaybackProgress: (request, callOptions) =>
         invoke("suyori.api.v1.PlaybackService", "ReportPlaybackProgress", request, callOptions),
+      fetchSubtitle: (request, callOptions) =>
+        invoke("suyori.api.v1.PlaybackService", "FetchSubtitle", request, callOptions),
+      stopPlaybackSession: (request, callOptions) =>
+        invoke("suyori.api.v1.PlaybackService", "StopPlaybackSession", request, callOptions),
     },
 
     watchTogether: {
+      getServerTime: (request = {}, callOptions) =>
+        invoke("suyori.api.v1.WatchTogetherService", "GetServerTime", request, callOptions),
       createWatchTogetherRoom: (request, callOptions) =>
         invoke("suyori.api.v1.WatchTogetherService", "CreateWatchTogetherRoom", request, callOptions),
       joinWatchTogetherRoom: (request, callOptions) =>

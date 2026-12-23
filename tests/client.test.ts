@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   ConnectClientError,
+  METHOD_DESCRIPTORS,
   callUnary,
   createOpsClient,
   createSuyoriClient,
@@ -155,12 +156,24 @@ describe("createSuyoriClient (7 Public API services)", () => {
           verificationUri: "https://idp.example/device",
         },
         "/suyori.api.v1.AuthService/PollDeviceLogin": { pending: true },
+        "/suyori.api.v1.AuthService/RefreshSession": {
+          tokens: { accessToken: "access-2", refreshToken: "refresh-2" },
+          user: { userId: "u-1", username: "alice" },
+        },
+        "/suyori.api.v1.AuthService/Logout": {},
+        "/suyori.api.v1.AuthService/GetCurrentUser": {
+          user: { userId: "u-1", username: "alice", displayName: "Alice" },
+        },
         "/suyori.api.v1.ProfileService/ListProfiles": {
           profiles: [{ profileId: "p-1", userId: "u-1", name: "Main" }],
         },
         "/suyori.api.v1.ProfileService/CreateProfile": {
           profile: { profileId: "p-2", userId: "u-1", name: "Kids" },
         },
+        "/suyori.api.v1.ProfileService/UpdateProfile": {
+          profile: { profileId: "p-2", userId: "u-1", name: "Family" },
+        },
+        "/suyori.api.v1.ProfileService/DeleteProfile": {},
         "/suyori.api.v1.ProfileService/UpdatePlaybackPreferences": {
           profile: { profileId: "p-1", userId: "u-1", name: "Main" },
         },
@@ -179,11 +192,25 @@ describe("createSuyoriClient (7 Public API services)", () => {
         "/suyori.api.v1.LibraryService/UpdateLibraryEntry": {
           entry: { profileId: "p-1", status: "WATCH_STATUS_COMPLETED" },
         },
+        "/suyori.api.v1.LibraryService/DeleteLibraryEntry": { deleted: true },
         "/suyori.api.v1.LibraryService/MarkEpisodeWatched": {
           entry: { profileId: "p-1", progressCount: 1 },
         },
+        "/suyori.api.v1.LibraryService/ListSyncConflicts": {
+          conflicts: [],
+          page: { nextPageToken: "" },
+        },
         "/suyori.api.v1.LibraryService/ResolveSyncConflict": {
           entry: { profileId: "p-1" },
+        },
+        "/suyori.api.v1.LibraryService/TriggerLibrarySync": {
+          importedEntries: 2,
+          updatedEntries: 1,
+          syncedAt: "2026-12-23T00:00:00.000Z",
+        },
+        "/suyori.api.v1.MediaService/GetAiringSchedule": {
+          entries: [],
+          page: { nextPageToken: "" },
         },
         "/suyori.api.v1.MediaService/GetMedia": {
           media: { ref: { canonicalId: "m-1", domain: "MEDIA_DOMAIN_ANIME" } },
@@ -199,6 +226,18 @@ describe("createSuyoriClient (7 Public API services)", () => {
           title: "Continue Watching",
           items: [],
         },
+        "/suyori.api.v1.PlaybackService/ListPlaybackOptions": {
+          options: [{ optionId: "opt-1", releaseTitle: "Example 1080p" }],
+        },
+        "/suyori.api.v1.PlaybackService/ReportPlaybackFailure": {
+          playback: {
+            primaryStream: {
+              sessionId: "sess-2",
+              streamUrl: "https://media.example/fallback.mkv",
+              deliveryMode: "DELIVERY_MODE_DIRECT_STREAM",
+            },
+          },
+        },
         "/suyori.api.v1.PlaybackService/ResolvePlayback": {
           primaryStream: {
             sessionId: "sess-1",
@@ -208,6 +247,15 @@ describe("createSuyoriClient (7 Public API services)", () => {
         },
         "/suyori.api.v1.PlaybackService/ReportPlaybackProgress": {
           autoMarkedWatched: true,
+        },
+        "/suyori.api.v1.PlaybackService/FetchSubtitle": {
+          format: "ass",
+          contentType: "text/x-ssa",
+          payload: "W1NjcmlwdCBJbmZvXQ==",
+        },
+        "/suyori.api.v1.PlaybackService/StopPlaybackSession": { released: true },
+        "/suyori.api.v1.WatchTogetherService/GetServerTime": {
+          serverTime: "2026-12-23T00:00:00.000Z",
         },
         "/suyori.api.v1.WatchTogetherService/CreateWatchTogetherRoom": {
           room: { roomId: "r-1", hostProfileId: "p-1", revision: "1" },
@@ -273,9 +321,20 @@ describe("createSuyoriClient (7 Public API services)", () => {
         })
       ).pending,
     ).toBe(true);
+    expect(
+      (await client.auth.refreshSession({ refreshToken: "refresh-1" })).tokens
+        ?.accessToken,
+    ).toBe("access-2");
+    await client.auth.logout();
+    expect((await client.auth.getCurrentUser()).user?.username).toBe("alice");
 
     expect((await client.profile.listProfiles()).profiles).toHaveLength(1);
     expect((await client.profile.createProfile({ name: "Kids" })).profile?.profileId).toBe("p-2");
+    expect(
+      (await client.profile.updateProfile({ profileId: "p-2", name: "Family" }))
+        .profile?.name,
+    ).toBe("Family");
+    await client.profile.deleteProfile({ profileId: "p-2" });
     await client.profile.updatePlaybackPreferences({
       profileId: "p-1",
       preferences: { autoSkipIntro: true },
@@ -311,6 +370,14 @@ describe("createSuyoriClient (7 Public API services)", () => {
       status: "WATCH_STATUS_COMPLETED",
       idempotencyKey: "k-1",
     });
+    expect(
+      (
+        await client.library.deleteLibraryEntry({
+          profileId: "p-1",
+          canonicalMediaId: "m-1",
+        })
+      ).deleted,
+    ).toBe(true);
     await client.library.markEpisodeWatched({
       profileId: "p-1",
       canonicalMediaId: "m-1",
@@ -318,11 +385,27 @@ describe("createSuyoriClient (7 Public API services)", () => {
       watched: true,
       idempotencyKey: "k-2",
     });
+    await client.library.listSyncConflicts({ profileId: "p-1" });
     await client.library.resolveSyncConflict({
+      profileId: "p-1",
       conflictId: "cf-1",
       resolution: "CONFLICT_POLICY_NON_REGRESSIVE_MERGE",
     });
+    expect(
+      (
+        await client.library.triggerLibrarySync({
+          profileId: "p-1",
+          pullRemote: true,
+          pushLocal: true,
+        })
+      ).importedEntries,
+    ).toBe(2);
 
+    await client.media.getAiringSchedule({
+      startAt: "2026-12-23T00:00:00Z",
+      endAt: "2026-12-30T00:00:00Z",
+      domain: "MEDIA_DOMAIN_ANIME",
+    });
     await client.media.getMedia({ profileId: "p-1", canonicalMediaId: "m-1" });
     await client.media.searchMedia({ profileId: "p-1", query: "frieren" });
 
@@ -332,6 +415,24 @@ describe("createSuyoriClient (7 Public API services)", () => {
       viewId: "continue",
     });
 
+    expect(
+      (
+        await client.playback.listPlaybackOptions({
+          profileId: "p-1",
+          canonicalMediaId: "m-1",
+          client: { clientId: "web", platform: "browser", playerEngine: "hls" },
+        })
+      ).options,
+    ).toHaveLength(1);
+    expect(
+      (
+        await client.playback.reportPlaybackFailure({
+          profileId: "p-1",
+          playbackSessionId: "sess-1",
+          reason: "PLAYBACK_FAILURE_REASON_TRANSPORT",
+        })
+      ).playback?.primaryStream?.sessionId,
+    ).toBe("sess-2");
     await client.playback.resolvePlayback({
       profileId: "p-1",
       canonicalMediaId: "m-1",
@@ -349,7 +450,27 @@ describe("createSuyoriClient (7 Public API services)", () => {
         })
       ).autoMarkedWatched,
     ).toBe(true);
+    expect(
+      (
+        await client.playback.fetchSubtitle({
+          profileId: "p-1",
+          sourcePluginId: "sub-plugin",
+          trackId: "tr-1",
+        })
+      ).format,
+    ).toBe("ass");
+    expect(
+      (
+        await client.playback.stopPlaybackSession({
+          profileId: "p-1",
+          playbackSessionId: "sess-1",
+        })
+      ).released,
+    ).toBe(true);
 
+    expect((await client.watchTogether.getServerTime()).serverTime).toBe(
+      "2026-12-23T00:00:00.000Z",
+    );
     await client.watchTogether.createWatchTogetherRoom({
       profileId: "p-1",
       canonicalMediaId: "m-1",
@@ -371,7 +492,18 @@ describe("createSuyoriClient (7 Public API services)", () => {
       roomId: "r-1",
     });
 
-    expect(mock.calls).toHaveLength(26);
+    const expectedUnaryPublicPaths = Object.values(METHOD_DESCRIPTORS)
+      .filter(
+        (d) =>
+          d.service.startsWith("suyori.api.v1.") &&
+          !d.clientStreaming &&
+          !d.serverStreaming,
+      )
+      .map((d) => d.path)
+      .sort();
+    const calledPaths = mock.calls.map((c) => new URL(c.url).pathname).sort();
+    expect(calledPaths).toEqual(expectedUnaryPublicPaths);
+    expect(mock.calls).toHaveLength(expectedUnaryPublicPaths.length);
     // Token set after finishLogin should be present on subsequent calls
     expect(mock.calls[5]!.headers.get("authorization")).toBe("Bearer access-1");
   });

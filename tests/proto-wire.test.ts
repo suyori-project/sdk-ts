@@ -1,12 +1,16 @@
 import { describe, expect, it } from "vitest";
 import {
+  EpisodeRefCodec,
   GetManifestResponseCodec,
   HealthCheckResponseCodec,
   ImportUserDataRequestCodec,
+  LibraryEntryCodec,
   PluginManifestCodec,
   ProtoReader,
   ProtoWireError,
   ProtoWriter,
+  RemoteLibraryEntryCodec,
+  UpdateLibraryEntryRequestCodec,
   ValidateConfigRequestCodec,
   WIRE_BYTES,
   WIRE_FIXED32,
@@ -93,6 +97,106 @@ describe("Protobuf binary wire primitives", () => {
       map: { k: "v" },
     };
     expect(decodeStruct(encodeStruct(struct))).toEqual(struct);
+  });
+
+  it("converts FieldMask segments between camelCase (ProtoJSON) and snake_case (binary wire)", () => {
+    const readWirePaths = (bytes: Uint8Array): string[] => {
+      const r = new ProtoReader(bytes);
+      const out: string[] = [];
+      while (r.pos < r.length) {
+        const { fieldNumber, wireType } = r.tag();
+        expect(fieldNumber).toBe(1);
+        expect(wireType).toBe(WIRE_BYTES);
+        out.push(r.string());
+      }
+      return out;
+    };
+
+    const encoded = encodeFieldMask("scoreNormalized,customLists,episodes.episodeNumber,media.releaseYear");
+    expect(readWirePaths(encoded)).toEqual([
+      "score_normalized",
+      "custom_lists",
+      "episodes.episode_number",
+      "media.release_year",
+    ]);
+    expect(decodeFieldMask(encoded)).toBe(
+      "scoreNormalized,customLists,episodes.episodeNumber,media.releaseYear",
+    );
+
+    const encodedArray = encodeFieldMask(["startedAt", "completedAt", "field2Name.sub3Item"]);
+    expect(readWirePaths(encodedArray)).toEqual([
+      "started_at",
+      "completed_at",
+      "field2_name.sub3_item",
+    ]);
+    expect(decodeFieldMask(encodedArray)).toBe("startedAt,completedAt,field2Name.sub3Item");
+
+    // Already-snake_case paths stay valid snake_case on binary wire and decode to camelCase.
+    const encodedSnake = encodeFieldMask("score_normalized,custom_lists");
+    expect(readWirePaths(encodedSnake)).toEqual(["score_normalized", "custom_lists"]);
+    expect(decodeFieldMask(encodedSnake)).toBe("scoreNormalized,customLists");
+
+    // Empty mask encodes to empty bytes and decodes to empty string.
+    expect(encodeFieldMask("").byteLength).toBe(0);
+    expect(encodeFieldMask([]).byteLength).toBe(0);
+    expect(decodeFieldMask(new Uint8Array(0))).toBe("");
+
+    // End-to-end UpdateLibraryEntryRequest wire agreement with Proto3 JSON / buffa-types.
+    const updateBytes = UpdateLibraryEntryRequestCodec.encode({
+      profileId: "p-1",
+      canonicalMediaId: "m-1",
+      updateMask: "scoreNormalized,startedAt,completedAt",
+    });
+    const decodedUpdate = UpdateLibraryEntryRequestCodec.decode(updateBytes);
+    expect(decodedUpdate.updateMask).toBe("scoreNormalized,startedAt,completedAt");
+  });
+
+  it("preserves v1.0.0 optional episode_number = 0, date clear flags, and resume state", () => {
+    const epZeroBytes = EpisodeRefCodec.encode({
+      canonicalEpisodeId: "ep-0",
+      canonicalMediaId: "m-1",
+      kind: "EPISODE_KIND_SPECIAL",
+      seasonNumber: 0,
+      episodeNumber: 0,
+    });
+    const epZero = EpisodeRefCodec.decode(epZeroBytes);
+    expect(epZero.seasonNumber).toBe(0);
+    expect(epZero.episodeNumber).toBe(0);
+
+    const epUnsetBytes = EpisodeRefCodec.encode({
+      canonicalEpisodeId: "ep-u",
+      canonicalMediaId: "m-1",
+      kind: "EPISODE_KIND_REGULAR",
+    });
+    const epUnset = EpisodeRefCodec.decode(epUnsetBytes);
+    expect(epUnset.episodeNumber).toBeUndefined();
+
+    const remoteBytes = RemoteLibraryEntryCodec.encode({
+      clearStartedAt: true,
+      clearCompletedAt: true,
+      clearScore: true,
+    });
+    const remote = RemoteLibraryEntryCodec.decode(remoteBytes);
+    expect(remote.clearStartedAt).toBe(true);
+    expect(remote.clearCompletedAt).toBe(true);
+    expect(remote.clearScore).toBe(true);
+
+    const entryBytes = LibraryEntryCodec.encode({
+      profileId: "p-1",
+      resume: {
+        canonicalEpisodeId: "ep-1",
+        positionSeconds: 123.5,
+        durationSeconds: 1420,
+        updatedAt: "2026-12-23T00:00:00.000Z",
+      },
+    });
+    const entry = LibraryEntryCodec.decode(entryBytes);
+    expect(entry.resume).toEqual({
+      canonicalEpisodeId: "ep-1",
+      positionSeconds: 123.5,
+      durationSeconds: 1420,
+      updatedAt: "2026-12-23T00:00:00.000Z",
+    });
   });
 
   it("round-trips generated v1 messages including packed enums, maps, and oneofs", () => {
